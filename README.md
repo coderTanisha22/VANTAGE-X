@@ -183,14 +183,4 @@ The evaluation script reports:
 - `torn`
 - `broken lights`
 
-## Publish Checklist
 
-Before pushing this project publicly:
-1. Verify the repository root is the project folder, not a parent directory.
-2. Confirm you are not committing local datasets, checkpoints, or virtual environments.
-3. Add a `LICENSE` file if you want to publish with explicit reuse terms.
-4. Mention any dataset download or weight download steps that collaborators will need.
-
-## License
-
-No license file is included yet. Add one before publishing if you want the repository to have clear reuse permissions.
