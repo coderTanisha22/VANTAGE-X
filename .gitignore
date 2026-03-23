@@ -1,0 +1,43 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Virtual environments
+.venv/
+.venv_local/
+
+# Editors and OS files
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Model weights and checkpoints
+*.pt
+*.pth
+*.onnx
+*.engine
+
+# Generated outputs
+results/
+runs/
+*.log
+
+# Local datasets and converted training assets
+data/data/train/
+data/data/test/
+data/data/No_damage_train/
+data/data/No_damage_test/
+data/data/*.json
+data/yolo/train/
+data/yolo/val/
+data/yolo/**/labels.cache
+
+# Keep source files and templates under data/
+!data/data/*.py
+!data/data/__init__.py
+!data/yolo/dataset.yaml

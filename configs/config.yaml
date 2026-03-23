@@ -1,0 +1,63 @@
+# =============================================================================
+# VANTAGE-X - Central Configuration
+# =============================================================================
+
+# ---------------------------------------------------------------------------
+# Dataset
+# ---------------------------------------------------------------------------
+dataset:
+  root: "data/data"
+  train_split: "train"
+  test_split: "test"
+  train_annotation: "Train_annotations_coco.json"
+  test_annotation: "Test_annotations_coco.json"
+  no_damage_train: "No_damage_train"
+  no_damage_test: "No_damage_test"
+
+# ---------------------------------------------------------------------------
+# YOLOv11-seg – detector + segmentor (fine-tuned, detection + instance masks)
+# ---------------------------------------------------------------------------
+yolo:
+  weights: "results/training/yolo11seg_damage/weights/best.pt"
+  conf_threshold: 0.25
+  iou_threshold: 0.45
+  imgsz: 640
+
+# ---------------------------------------------------------------------------
+# Qwen2.5-VL – vision-language reasoning
+# ---------------------------------------------------------------------------
+qwen_vlm:
+  model_id: "Qwen/Qwen2.5-VL-3B-Instruct"
+  # For richer but slower analysis: "Qwen/Qwen2.5-VL-7B-Instruct"
+  dtype: "bfloat16"        # bfloat16 | float16 | float32
+  max_new_tokens: 96
+  run_vlm: true
+
+# ---------------------------------------------------------------------------
+# Pipeline
+# ---------------------------------------------------------------------------
+pipeline:
+  min_mask_fraction: 0.00001   # discard masks smaller than this fraction of image area
+
+# ---------------------------------------------------------------------------
+# Evaluation
+# ---------------------------------------------------------------------------
+evaluation:
+  iou_threshold: 0.5
+  output_dir: "results/evaluation"
+  batch_size: 1
+  num_workers: 2
+
+# ---------------------------------------------------------------------------
+# Gradio app
+# ---------------------------------------------------------------------------
+app:
+  port: 7860
+  share: false
+
+# ---------------------------------------------------------------------------
+# Logging
+# ---------------------------------------------------------------------------
+logging:
+  level: "INFO"
+  format: "%(asctime)s  %(levelname)-8s  %(message)s"
