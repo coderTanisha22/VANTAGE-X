@@ -2,82 +2,71 @@
 
 **Visual Analytics and Transformers for Autonomous Generalized Evaluation**
 
-VANTAGE-X is a vehicle damage analysis project that combines fine-tuned YOLOv11-seg detection with optional Qwen2.5-VL reasoning on cropped damage regions. The goal is to provide a practical workflow for detecting visible vehicle damage, segmenting affected regions, and generating concise structured assessments.
+VANTAGE-X detects vehicle damage with YOLOv11-seg and can optionally run Qwen2.5-VL on each damaged region for severity and location reasoning. The repo now includes:
 
-## Overview
+- a FastAPI backend for model inference
+- a React frontend for image upload and report review
+- the existing training, evaluation, and CLI pipeline code
+- the legacy Gradio UI for quick demos
 
-VANTAGE-X provides:
-- YOLOv11-seg inference for damage detection and instance masks
-- Optional Qwen2.5-VL crop-level reasoning for severity, location, and short descriptions
-- A CLI for single-image runs, batch processing, evaluation, and the Gradio app
-- Data conversion utilities for VIA and COCO workflows
-- Training and evaluation scripts for the VehiDE dataset
-
-The current runtime pipeline is:
-1. Load an image.
-2. Run YOLOv11-seg to detect damage regions and generate masks.
-3. Optionally run Qwen2.5-VL on each cropped region.
-4. Save annotated images plus text, JSON, and Markdown reports.
-
-## Repository Layout
+## Project Layout
 
 ```text
 .
-├── app/                     # Gradio UI
+├── backend/                 # FastAPI backend
+├── frontend/                # React + Vite frontend
+├── app/                     # Legacy Gradio UI
 ├── configs/                 # Runtime configuration
-├── data/
-│   ├── data/                # Dataset loader and conversion scripts
-│   └── yolo/                # YOLO dataset config template
-├── evaluate/                # Evaluation utilities
-├── models/                  # Detector, VLM, and shared datatypes
-├── pipeline/                # End-to-end damage pipeline
-├── train/                   # Training and COCO->YOLO conversion scripts
-├── utils/                   # Reporting and visualization helpers
-├── main.py                  # Main CLI entry point
-├── requirements.txt
-└── README.md
+├── data/                    # Dataset utilities and templates
+├── evaluate/                # Evaluation scripts
+├── models/                  # YOLO and Qwen wrappers
+├── pipeline/                # Core damage pipeline
+├── train/                   # Training and conversion scripts
+├── utils/                   # Reports and visualization helpers
+└── main.py                  # CLI entry point
 ```
 
-## What Is Not Committed
-
-Large local assets are intentionally ignored so the repository stays publishable:
-- virtual environments
-- raw dataset image folders
-- COCO annotation JSON exports
-- converted YOLO training data
-- model weights and checkpoints
-- generated training and evaluation outputs
-
-If you need to reproduce training or inference, prepare the dataset locally, generate the YOLO dataset files, and place model weights on your machine.
-
-## Installation
+## Backend Setup
 
 ```bash
 python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
+python main.py app --port 8000
 ```
 
-Recommended:
-- Python 3.10+
-- CUDA-capable GPU for faster inference and training
-- extra VRAM if you enable Qwen2.5-VL together with YOLO
+Useful backend routes:
 
-## Configuration
+- `GET /api/health`
+- `POST /api/analyze`
+- `GET /docs`
 
-Main settings live in `configs/config.yaml`.
+`POST /api/analyze` expects multipart form data:
 
-Important values:
-- `yolo.weights`: path to the trained YOLO checkpoint
-- `yolo.conf_threshold`: default inference confidence threshold
-- `yolo.iou_threshold`: detector NMS IoU threshold
-- `yolo.imgsz`: inference image size
-- `qwen_vlm.run_vlm`: enable or disable crop-level VLM analysis
-- `pipeline.min_mask_fraction`: discard tiny masks
+- `file`: image upload
+- `conf_threshold`: float
+- `run_vlm`: `true` or `false`
 
-The default config points to a trained checkpoint under `results/training/.../best.pt`, but that artifact is ignored from Git. On a fresh clone, you will need to train or supply weights locally.
+## Frontend Setup
 
-## CLI Usage
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+The Vite dev server runs on `http://localhost:5173` and proxies `/api` calls to `http://127.0.0.1:8000`.
+
+To build the frontend for production:
+
+```bash
+cd frontend
+npm run build
+```
+
+After that, the FastAPI backend can serve the built React app from `frontend/dist`.
+
+## CLI Commands
 
 ### Analyse one image
 
@@ -91,96 +80,49 @@ python main.py run --image path/to/car.jpg --output results/
 python main.py batch --folder path/to/images --output results/batch/
 ```
 
-### Disable the VLM step
-
-```bash
-python main.py run --image path/to/car.jpg --no-vlm
-```
-
-### Launch the web app
-
-```bash
-python main.py app --port 7860
-```
-
 ### Evaluate on COCO annotations
 
 ```bash
 python main.py evaluate --data-root data/data --split test
 ```
 
-## Programmatic Usage
-
-```python
-from pipeline.damage_pipeline import DamagePipeline
-
-pipeline = DamagePipeline(run_vlm=True)
-result = pipeline.run("path/to/car.jpg")
-
-print(result.to_report())
-result.save_visualisation("output/car_result.jpg")
-```
-
-## Reports Produced
-
-A successful run can generate:
-- `*_annotated.jpg`
-- `*_report.txt`
-- `*_report.json`
-- `*_report.md`
-- `batch_summary.json` for folder runs
-
-## Dataset Preparation
-
-### Convert VIA annotations to COCO
+### Launch the backend
 
 ```bash
-python data/data/convert_via_to_coco.py \
-    --via-json data/data/Train_annotations.json \
-    --images-dir data/data/train \
-    --output data/data/Train_annotations_coco.json
+python main.py app --host 0.0.0.0 --port 8000
 ```
 
-If you run the script without arguments, it converts both the default train and test VIA files in `data/data/`.
-
-### Convert COCO annotations to YOLO segmentation format
+### Launch the legacy Gradio UI
 
 ```bash
-python train/convert_coco_to_yolo.py --data-root data/data --out-dir data/yolo
+python main.py gradio --port 7860
 ```
 
-This generates YOLO labels and updates `data/yolo/dataset.yaml`.
+## Configuration
 
-## Training
+Main settings live in `configs/config.yaml`.
 
-```bash
-python train/train_yolo.py --epochs 100 --batch 16 --imgsz 640
-```
+Important values:
 
-Useful options:
-- `--resume`
-- `--device cuda:0`
-- `--project results/training`
-- `--name yolo11seg_damage`
+- `yolo.weights`: path to YOLO checkpoint
+- `yolo.conf_threshold`: default detector confidence
+- `yolo.iou_threshold`: detector IoU threshold
+- `qwen_vlm.run_vlm`: enable region reasoning
+- `api.port`: FastAPI port
+- `api.cors_origins`: allowed frontend origins
 
-## Evaluation Metrics
 
-The evaluation script reports:
-- `mAP`
-- `per_class_ap`
-- `mean_mask_iou`
-- `detection_accuracy`
-- `num_evaluated`
-- `num_masks_evaluated`
+## Prediction Results
 
-## Current Damage Classes
+Example prediction output (YOLOv11-seg):
 
-- `dent`
-- `scratch`
-- `broken glass`
-- `lost parts`
-- `punctured`
-- `torn`
-- `broken lights`
+![Prediction example](runs/segment/results/training/yolo11seg_damage/val_batch2_pred.jpg)
+
+
+## Notes
+
+- Model weights are not committed, so inference needs local checkpoints.
+- The backend lazily loads the models on first use.
+- The frontend is a thin client; the existing `DamagePipeline` still drives all inference logic.
 
 

@@ -241,26 +241,43 @@ class DamagePipeline:
         if self.run_vlm and valid_region_indices:
             logger.info("[3/3] Running Qwen2.5-VL on %d crop(s)...", len(valid_region_indices))
             start = time.perf_counter()
-            for det_index in valid_region_indices:
-                seg_result = seg_out.results[det_index]
-                phrase = detection_out.detections[det_index].phrase if det_index < len(detection_out.detections) else ""
-                analysis = self.analyser.analyse_region(
-                    image=image,
-                    mask=seg_result.mask,
-                    box=seg_result.box,
-                    phrase=phrase,
+            try:
+                for det_index in valid_region_indices:
+                    seg_result = seg_out.results[det_index]
+                    phrase = detection_out.detections[det_index].phrase if det_index < len(detection_out.detections) else ""
+                    analysis = self.analyser.analyse_region(
+                        image=image,
+                        mask=seg_result.mask,
+                        box=seg_result.box,
+                        phrase=phrase,
+                    )
+                    region_analysis_by_index[det_index] = analysis
+
+                from models.qwen_vlm import VLMAnalysisOutput as _VLMOutput
+
+                vlm_output = _VLMOutput(
+                    region_analyses=[region_analysis_by_index[index] for index in valid_region_indices],
+                    full_image_analysis=None,
                 )
-                region_analysis_by_index[det_index] = analysis
-
-            from models.qwen_vlm import VLMAnalysisOutput as _VLMOutput
-
-            vlm_output = _VLMOutput(
-                region_analyses=[region_analysis_by_index[index] for index in valid_region_indices],
-                full_image_analysis=None,
-            )
+                result.vlm_output = vlm_output
+                logger.info("VLM crop analysis complete in %.2fs", time.perf_counter() - start)
+            except Exception as exc:
+                # The VLM is an optional enrichment layer on top of YOLO. If it
+                # cannot load or generate (missing transformers, no model cache,
+                # remote endpoint down), keep the detections rather than failing
+                # the whole run. Dropping the analyser stops every later call
+                # from paying the same failure again; callers that gate on
+                # `analyser is not None` see the VLM as unavailable.
+                logger.warning(
+                    "VLM analysis unavailable (%s: %s); continuing with detector output only.",
+                    type(exc).__name__,
+                    exc,
+                )
+                region_analysis_by_index.clear()
+                vlm_output = None
+                self.analyser = None
+                self.run_vlm = False
             result.vlm_time_s = time.perf_counter() - start
-            result.vlm_output = vlm_output
-            logger.info("VLM crop analysis complete in %.2fs", result.vlm_time_s)
 
         for index, seg_result in enumerate(seg_out.results):
             det_result = detection_out.detections[index] if index < len(detection_out.detections) else None
@@ -291,7 +308,8 @@ class DamagePipeline:
         if result.damage_instances:
             severity_rank = {"minor": 1, "moderate": 2, "severe": 3, "unknown": 0}
             worst = max(result.damage_instances, key=lambda damage: severity_rank.get(damage.severity, 0))
-            result.overall_severity = worst.severity if worst.severity != "unknown" else "moderate"
+            # Only the VLM judges severity. Without it, say so instead of guessing.
+            result.overall_severity = worst.severity
             result.full_image_summary = f"{len(result.damage_instances)} damage region(s) detected."
             result.repair_urgency = (
                 "immediate"
@@ -299,6 +317,8 @@ class DamagePipeline:
                 else "soon"
                 if result.overall_severity == "moderate"
                 else "can wait"
+                if result.overall_severity == "minor"
+                else "needs assessment"
             )
         else:
             result.overall_severity = "none"

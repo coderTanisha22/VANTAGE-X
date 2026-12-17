@@ -248,21 +248,32 @@ def evaluate_pipeline(
     correct_damage_calls: int = 0
     total_images: int = 0
 
-    # Build a mapping from predicted damage_type string -> integer label (1-indexed)
-    _vlm_type_to_label: Dict[str, int] = {
+    # Map a predicted damage_type string -> integer label (1-indexed).
+    # damage_type comes from the detector's own class names, so these should all
+    # hit; the aliases cover annotation files that use the raw VIA vocabulary.
+    _type_to_label: Dict[str, int] = {
         name.lower(): idx for idx, name in enumerate(VEHIDE_CLASSES, start=1)
     }
-    # Common VLM aliases
-    _vlm_type_to_label.update({
+    _type_to_label.update({
         "paint scratch": 2,
-        "broken glass": 3,
-        "lost parts": 4,
         "hole": 5,
-        "punctured": 5,
-        "torn": 6,
         "broken lamp": 7,
-        "broken lights": 7,
+        "broken light": 7,
     })
+
+    # Label 0 is not a real class, so an unmapped prediction can never match a
+    # ground-truth box. Previously these fell back to label 1, which silently
+    # relabelled every unknown prediction as "dent" and destroyed per-class AP.
+    _UNMAPPED_LABEL = 0
+    unmapped_types: set = set()
+
+    def _label_for(damage_type: str) -> int:
+        key = (damage_type or "").lower().strip()
+        label = _type_to_label.get(key)
+        if label is None:
+            unmapped_types.add(key)
+            return _UNMAPPED_LABEL
+        return label
 
     for batch_images, batch_targets in tqdm(data_loader, desc="Evaluating", unit="batch"):
         if max_images is not None and total_images >= max_images:
@@ -280,12 +291,11 @@ def evaluate_pipeline(
             pred_scores = np.array([d.detection_score     for d in result.damage_instances], dtype=np.float32)
             pred_masks  = [d.mask                         for d in result.damage_instances]
 
-            # Map predicted damage_type -> class label; fall back to label 1 if unknown
+            # Map predicted damage_type -> class label. _label_for returns
+            # _UNMAPPED_LABEL for unrecognised types so they cannot match a
+            # ground-truth box instead of being relabelled as class 1.
             pred_labels = np.array(
-                [
-                    _vlm_type_to_label.get(d.damage_type.lower().strip(), 1)
-                    for d in result.damage_instances
-                ],
+                [_label_for(d.damage_type) for d in result.damage_instances],
                 dtype=np.int64,
             ) if result.damage_instances else np.zeros(0, dtype=np.int64)
 
@@ -324,6 +334,13 @@ def evaluate_pipeline(
                 correct_damage_calls += 1
             total_images += 1
 
+    if unmapped_types:
+        logger.warning(
+            "Predictions used %d damage type(s) with no ground-truth class mapping: %s",
+            len(unmapped_types),
+            sorted(unmapped_types),
+        )
+
     # Box-level metrics – evaluate all 7 damage classes
     det_metrics = compute_detection_metrics(
         all_preds, all_targets,
@@ -361,8 +378,8 @@ def get_args() -> argparse.Namespace:
                         help="Limit evaluation to first N images (default: all)")
     # ---- YOLO detector ----
     parser.add_argument("--weights",        default=None,
-                        help="Path to YOLO best.pt weights "
-                             "(default: results/training/yolo11seg_damage/weights/best.pt)")
+                        help="Path to YOLO best weights "
+                             "(default: weights/best.pt)")
     parser.add_argument("--conf",           type=float, default=0.25,
                         help="YOLO confidence threshold (default: 0.25)")
     # ---- VLM ----
@@ -391,7 +408,7 @@ if __name__ == "__main__":
         dataset_root=args.data_root,
         split=args.split,
         annotation_file=ann_file,
-        transforms=build_transforms(train=False),
+        transforms=build_transforms(train=False, normalize=False),
     )
 
     # Optionally filter to images that have at least one annotation
@@ -446,6 +463,10 @@ if __name__ == "__main__":
         total_clean = 0
         logger.info("Evaluating false-positive rate on %s …", no_damage_dir)
         for img_file in sorted(no_damage_dir.iterdir()):
+            # --max-images caps this sweep too; otherwise a quick run on N
+            # annotated images still pays for every clean image in the folder.
+            if max_images is not None and total_clean >= max_images:
+                break
             if img_file.suffix.lower() not in {".jpg", ".jpeg", ".png"}:
                 continue
             try:

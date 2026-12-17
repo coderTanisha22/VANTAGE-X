@@ -1,0 +1,18 @@
+best.pt
+-------
+Fine-tuned YOLOv11l-seg on the VehiDE vehicle damage dataset (7 classes).
+
+  source   : runs/segment/results/training/yolo11seg_damage/weights/best.pt
+  task     : segment (detection + instance masks)
+  classes  : dent, scratch, broken glass, lost parts, punctured, torn, broken lights
+  training : 100 epochs, imgsz 640, AdamW, lr0 1e-3
+  val      : box mAP50 0.538 / mAP50-95 0.359
+             mask mAP50 0.506 / mAP50-95 0.287
+
+best.coco-yolo26n.pt.bak
+------------------------
+Previous contents of best.pt, kept only for reference. This is a stock COCO
+80-class YOLO26n *detection* model - it has no damage classes and no
+segmentation head. It must never be used as the pipeline detector: the class
+ids would be reinterpreted as damage types (person -> dent, car -> broken
+glass) and every mask would be empty. YOLODetector now rejects it at load time.
