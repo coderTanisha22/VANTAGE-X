@@ -28,7 +28,6 @@ export default function ReportSection({ results }) {
 
   return (
     <div className="bg-slate-800/50 backdrop-blur-sm border border-white/10 rounded-2xl overflow-hidden">
-      {/* Tab Bar */}
       <div className="flex border-b border-white/10">
         {tabs.map((tab) => {
           const Icon = tab.icon;
@@ -49,7 +48,6 @@ export default function ReportSection({ results }) {
         })}
       </div>
 
-      {/* Tab Content */}
       <div className="p-6">
         {activeTab === 'summary' && (
           <div className="space-y-4">
@@ -75,7 +73,7 @@ export default function ReportSection({ results }) {
                       key={type}
                       className="px-3 py-1 bg-cyan-500/10 border border-cyan-500/20 rounded-full text-xs text-cyan-400 capitalize"
                     >
-                      {(type || '').replace(/_/g, ' ').replace(/-/g, ' ')}
+                      {type}
                     </span>
                   ))}
                 </div>
@@ -107,7 +105,6 @@ export default function ReportSection({ results }) {
         )}
       </div>
 
-      {/* Action Buttons */}
       <div className="flex flex-wrap gap-3 px-6 pb-6">
         {imageId && (
           <a

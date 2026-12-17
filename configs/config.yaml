@@ -1,78 +1,23 @@
-# =============================================================================
-# VANTAGE-X - Central Configuration
-# =============================================================================
-
-# ---------------------------------------------------------------------------
-# Dataset
-# ---------------------------------------------------------------------------
-dataset:
-  root: "data/data"
-  train_split: "train"
-  test_split: "test"
-  train_annotation: "Train_annotations_coco.json"
-  test_annotation: "Test_annotations_coco.json"
-  no_damage_train: "No_damage_train"
-  no_damage_test: "No_damage_test"
-
-# ---------------------------------------------------------------------------
-# YOLOv11-seg – detector + segmentor (fine-tuned, detection + instance masks)
-# ---------------------------------------------------------------------------
 yolo:
   weights: "weights/best.pt"
   conf_threshold: 0.25
   iou_threshold: 0.45
   imgsz: 640
 
-# ---------------------------------------------------------------------------
-# Qwen2.5-VL – vision-language reasoning
-# ---------------------------------------------------------------------------
+# Severity, location and description of each damage.
+# To use a hosted model instead of loading this one, see .env.example.
 qwen_vlm:
+  run_vlm: true
   model_id: "Qwen/Qwen2.5-VL-3B-Instruct"
   dtype: "bfloat16"
   max_new_tokens: 96
-  run_vlm: true
-  # Remote API mode (recommended for CPU-only / free hosting): instead of loading
-  # the model locally, delegate VLM reasoning to a hosted OpenAI-compatible
-  # endpoint. Enabled purely via environment variables (no code change):
-  #   VLM_API_BASE_URL=https://openrouter.ai/api/v1
-  #   VLM_API_KEY=<your provider key>
-  #   VLM_API_MODEL=qwen/qwen2.5-vl-72b-instruct
-  # When these are unset, the local transformers model above is used instead.
 
-# ---------------------------------------------------------------------------
-# Pipeline
-# ---------------------------------------------------------------------------
 pipeline:
-  min_mask_fraction: 0.00001   # discard masks smaller than this fraction of image area
+  min_mask_fraction: 0.00001  # ignore damage smaller than this share of the image
 
-# ---------------------------------------------------------------------------
-# Evaluation
-# ---------------------------------------------------------------------------
-evaluation:
-  iou_threshold: 0.5
-  output_dir: "results/evaluation"
-  batch_size: 1
-  num_workers: 2
-
-# ---------------------------------------------------------------------------
-# FastAPI backend
-# ---------------------------------------------------------------------------
 api:
   host: "0.0.0.0"
   port: 8000
   cors_origins:
     - "http://localhost:5173"
     - "http://127.0.0.1:5173"
-
-# ---------------------------------------------------------------------------
-# React frontend
-# ---------------------------------------------------------------------------
-frontend:
-  dev_url: "http://localhost:5173"
-
-# ---------------------------------------------------------------------------
-# Logging
-# ---------------------------------------------------------------------------
-logging:
-  level: "INFO"
-  format: "%(asctime)s  %(levelname)-8s  %(message)s"
