@@ -1,89 +1,95 @@
-
-
-"""
-FastAPI application for VANTAGE-X vehicle damage analysis.
-
-Wraps the existing DamagePipeline behind a REST API with endpoints
-for image upload/analysis, result retrieval, and PDF report download.
-"""
-
-from __future__ import annotations
-
 import logging
-import os
-import sys
+import uuid
 from pathlib import Path
 
-# Ensure project root is on sys.path so pipeline/utils imports work.
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-
-from fastapi import FastAPI
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from api.routers import router
+from api.pdf_report import generate_pdf
+from pipeline.damage_pipeline import build_pipeline, load_config
+from utils.report import generate_report, text_report
+from utils.visualization import draw_results
 
-logger = logging.getLogger(__name__)
+logging.basicConfig(level=logging.INFO, format="%(asctime)s  %(levelname)-8s  %(message)s", datefmt="%H:%M:%S")
 
-ALLOWED_ORIGINS = os.getenv("CORS_ORIGINS", "*").split(",")
+ROOT = Path(__file__).resolve().parents[1]
+UPLOADS_DIR = ROOT / "api" / "static" / "uploads"
+RESULTS_DIR = ROOT / "api" / "static" / "results"
+FRONTEND_DIR = ROOT / "frontend" / "dist"
+UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
+RESULTS_DIR.mkdir(parents=True, exist_ok=True)
 
-app = FastAPI(
-    title="VANTAGE-X API",
-    description="Vehicle damage detection, segmentation, and analysis API",
-    version="1.0.0",
-)
+cfg = load_config()
+pipeline = None  # loaded on the first request
+results = {}  # image_id -> response, lost when the server restarts
 
-# --- CORS ---
+app = FastAPI(title="VANTAGE-X API")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=ALLOWED_ORIGINS,
-    allow_credentials=True,
+    allow_origins=cfg["api"]["cors_origins"],
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-# --- Static file mounts ---
-STATIC_DIR = Path(__file__).resolve().parent / "static"
-STATIC_DIR.mkdir(parents=True, exist_ok=True)
-(STATIC_DIR / "uploads").mkdir(parents=True, exist_ok=True)
-(STATIC_DIR / "results").mkdir(parents=True, exist_ok=True)
-
-app.mount("/api/static/uploads", StaticFiles(directory=str(STATIC_DIR / "uploads")), name="uploads")
-app.mount("/api/static/results", StaticFiles(directory=str(STATIC_DIR / "results")), name="results")
-
-# --- Routes ---
-app.include_router(router)
+app.mount("/api/static/uploads", StaticFiles(directory=UPLOADS_DIR))
+app.mount("/api/static/results", StaticFiles(directory=RESULTS_DIR))
 
 
-# --- Health check ---
 @app.get("/api/health")
 async def health():
     return {"status": "ok", "service": "VANTAGE-X API"}
 
 
-# --- Startup event ---
-# --- Serve React frontend in production ---
-FRONTEND_DIR = (Path(__file__).resolve().parents[1] / "frontend" / "dist").resolve()
+@app.post("/api/analyze")
+async def analyze(file: UploadFile = File(...), conf_threshold: float = Form(0.25), run_vlm: bool = Form(True)):
+    global pipeline
+    if pipeline is None:
+        pipeline = build_pipeline(cfg)
+
+    image_id = str(uuid.uuid4())
+    upload_path = UPLOADS_DIR / f"{image_id}.jpg"
+    upload_path.write_bytes(await file.read())
+
+    result = pipeline.run(upload_path, conf=conf_threshold, use_vlm=run_vlm)
+    draw_results(upload_path, result).save(RESULTS_DIR / f"{image_id}_annotated.jpg")
+
+    report = generate_report(result)
+    results[image_id] = {
+        "image_id": image_id,
+        "original_image_url": f"/api/static/uploads/{image_id}.jpg",
+        "annotated_image_url": f"/api/static/results/{image_id}_annotated.jpg",
+        "report": report,
+        "text_report": text_report(result),
+        "processing_times": report["processing_times"],
+    }
+    return results[image_id]
+
+
+@app.get("/api/results/{image_id}")
+async def get_results(image_id: str):
+    if image_id not in results:
+        raise HTTPException(404, "Result not found. Run /api/analyze first.")
+    return results[image_id]
+
+
+@app.get("/api/report/{image_id}/pdf")
+async def download_pdf(image_id: str):
+    if image_id not in results:
+        raise HTTPException(404, "Result not found. Run /api/analyze first.")
+
+    pdf_path = RESULTS_DIR / f"{image_id}_report.pdf"
+    generate_pdf(results[image_id]["report"], RESULTS_DIR / f"{image_id}_annotated.jpg", pdf_path)
+    return FileResponse(pdf_path, media_type="application/pdf", filename=f"VANTAGE-X_Report_{image_id}.pdf")
+
+
+# Serve the built React app. This must stay last because it matches every URL.
 if FRONTEND_DIR.exists():
-    from fastapi.responses import FileResponse as _FR
 
-    app.mount("/assets", StaticFiles(directory=str(FRONTEND_DIR / "assets")), name="frontend-assets")
-
-    @app.get("/{full_path:path}")
-    async def serve_frontend(full_path: str):
-        # full_path is client-controlled: "..%2f" or a leading "/" would otherwise
-        # escape the build directory and expose arbitrary files.
-        file_path = (FRONTEND_DIR / full_path).resolve()
-        if file_path.is_relative_to(FRONTEND_DIR) and file_path.is_file():
-            return _FR(str(file_path))
-        return _FR(str(FRONTEND_DIR / "index.html"))
-
-
-@app.on_event("startup")
-async def on_startup():
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s  %(levelname)-8s  %(message)s",
-        datefmt="%H:%M:%S",
-    )
-    logger.info("VANTAGE-X API is ready.")
+    @app.get("/{path:path}")
+    async def frontend(path: str):
+        file = (FRONTEND_DIR / path).resolve()
+        # Without this check, a path like ../../.env could read any file on the machine.
+        if file.is_relative_to(FRONTEND_DIR) and file.is_file():
+            return FileResponse(file)
+        return FileResponse(FRONTEND_DIR / "index.html")

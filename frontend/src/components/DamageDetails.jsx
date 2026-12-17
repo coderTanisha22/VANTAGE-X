@@ -26,17 +26,16 @@ export default function DamageDetails({ results }) {
       <div className="space-y-3">
         {damageRegions.map((region, idx) => {
           const isOpen = expandedIndex === idx;
-          const severity = (region.severity || 'none').toLowerCase();
+          const severity = region.severity;
           const sevClass = SEVERITY_COLORS[severity] || 'text-slate-400';
-          const confidence = region.detection?.score || region.vlm_confidence || 0;
-          const maskArea = region.segmentation?.mask_area_pct;
+          const confidence = region.detection.score;
+          const maskArea = region.segmentation.mask_area_pct;
 
           return (
             <div
               key={idx}
               className="bg-slate-800/50 backdrop-blur-sm border border-white/10 rounded-xl overflow-hidden transition-all duration-200"
             >
-              {/* Header */}
               <button
                 onClick={() => toggle(idx)}
                 className="w-full px-5 py-4 flex items-center justify-between text-left hover:bg-slate-700/30 transition-colors"
@@ -44,7 +43,7 @@ export default function DamageDetails({ results }) {
                 <div className="flex items-center gap-3">
                   <span className="text-sm font-mono text-slate-500">#{idx + 1}</span>
                   <span className="font-medium text-white capitalize">
-                    {(region.damage_type || 'Unknown').replace(/_/g, ' ').replace(/-/g, ' ')}
+                    {region.damage_type}
                   </span>
                   <span className={`text-sm font-medium ${sevClass} capitalize`}>
                     {severity}
@@ -62,17 +61,13 @@ export default function DamageDetails({ results }) {
                 </div>
               </button>
 
-              {/* Expanded Content */}
               {isOpen && (
                 <div className="px-5 pb-5 space-y-4 border-t border-white/5 pt-4">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <DetailRow label="Damage Type" value={(region.damage_type || 'N/A').replace(/_/g, ' ')} />
+                    <DetailRow label="Damage Type" value={region.damage_type} />
                     <DetailRow label="Location" value={region.location || 'N/A'} />
                     <DetailRow label="Severity" value={severity} className={sevClass} />
-                    <DetailRow
-                      label="Mask Area"
-                      value={maskArea != null ? `${maskArea.toFixed(2)}%` : 'N/A'}
-                    />
+                    <DetailRow label="Mask Area" value={`${maskArea.toFixed(2)}%`} />
                   </div>
 
                   {region.description && (
@@ -82,7 +77,6 @@ export default function DamageDetails({ results }) {
                     </div>
                   )}
 
-                  {/* Confidence Bar */}
                   <div>
                     <div className="flex justify-between text-xs text-slate-400 mb-1">
                       <span>Detection Confidence</span>

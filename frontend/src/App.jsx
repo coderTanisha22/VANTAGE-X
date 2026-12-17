@@ -50,7 +50,6 @@ function App() {
       <Header />
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-16">
-        {/* Upload Section */}
         <section className="mb-12">
           <ImageUpload
             onImageSelect={handleImageSelect}
@@ -66,14 +65,12 @@ function App() {
           />
         </section>
 
-        {/* Error Display */}
         {error && (
           <div className="mb-8 p-4 bg-red-500/10 border border-red-500/30 rounded-xl text-red-400 text-center">
             <p className="font-medium">{error}</p>
           </div>
         )}
 
-        {/* Results Section */}
         {results && (
           <>
             <section className="mb-12">

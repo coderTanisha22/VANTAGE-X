@@ -2,28 +2,24 @@
 
 **Visual Analytics and Transformers for Autonomous Generalized Evaluation**
 
-VANTAGE-X detects vehicle damage with YOLOv11-seg and can optionally run Qwen2.5-VL on each damaged region for severity and location reasoning. The repo now includes:
-
-- a FastAPI backend for model inference
-- a React frontend for image upload and report review
-- the existing training, evaluation, and CLI pipeline code
-- the legacy Gradio UI for quick demos
+Finds vehicle damage with YOLOv11-seg and can use Qwen2.5-VL to describe the severity and location of each damage.
 
 ## Project Layout
 
 ```text
-.
-├── backend/                 # FastAPI backend
-├── frontend/                # React + Vite frontend
-├── app/                     # Legacy Gradio UI
-├── configs/                 # Runtime configuration
-├── data/                    # Dataset utilities and templates
-├── evaluate/                # Evaluation scripts
-├── models/                  # YOLO and Qwen wrappers
-├── pipeline/                # Core damage pipeline
-├── train/                   # Training and conversion scripts
-├── utils/                   # Reports and visualization helpers
-└── main.py                  # CLI entry point
+main.py                          command line entry point
+pipeline/damage_pipeline.py      runs YOLO, then Qwen (start reading here)
+models/yolo_detector.py          YOLO wrapper
+models/qwen_vlm.py               Qwen wrapper (local or remote API)
+models/damage.py                 the Damage class and the list of damage types
+utils/                           drawing and text/JSON/Markdown reports
+api/                             FastAPI backend and PDF report
+frontend/                        React app
+app/                             Gradio demo
+evaluate/                        metrics
+train/                           training and YOLO label conversion
+data/data/convert_via_to_coco.py original VehiDE annotations -> COCO
+configs/config.yaml              settings
 ```
 
 ## Backend Setup
@@ -86,6 +82,8 @@ python main.py batch --folder path/to/images --output results/batch/
 python main.py evaluate --data-root data/data --split test
 ```
 
+Add `--max-images 50` for a quick check or `--clean-images` to measure false positives on undamaged cars.
+
 ### Launch the backend
 
 ```bash
@@ -100,17 +98,7 @@ python main.py gradio --port 7860
 
 ## Configuration
 
-Main settings live in `configs/config.yaml`.
-
-Important values:
-
-- `yolo.weights`: path to YOLO checkpoint
-- `yolo.conf_threshold`: default detector confidence
-- `yolo.iou_threshold`: detector IoU threshold
-- `qwen_vlm.run_vlm`: enable region reasoning
-- `api.port`: FastAPI port
-- `api.cors_origins`: allowed frontend origins
-
+All settings are in `configs/config.yaml`. To use a hosted Qwen model instead of loading it locally, see `.env.example`.
 
 ## Prediction Results
 
@@ -121,8 +109,6 @@ Example prediction output (YOLOv11-seg):
 
 ## Notes
 
-- Model weights are not committed, so inference needs local checkpoints.
-- The backend lazily loads the models on first use.
-- The frontend is a thin client; the existing `DamagePipeline` still drives all inference logic.
-
-
+- Model weights are not committed. Put the trained checkpoint at `weights/best.pt`.
+- The API loads the models on the first request, so that one is slow.
+- If Qwen is off or fails, severity is reported as "unknown".

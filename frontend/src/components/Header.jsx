@@ -3,7 +3,6 @@ import { FiShield } from 'react-icons/fi';
 export default function Header() {
   return (
     <header className="relative border-b border-white/10">
-      {/* Gradient accent line */}
       <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-cyan-500 via-teal-400 to-cyan-500" />
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">

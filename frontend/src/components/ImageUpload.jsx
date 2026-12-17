@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { FiUpload, FiImage, FiX, FiZap } from 'react-icons/fi';
 
 export default function ImageUpload({
@@ -16,35 +16,21 @@ export default function ImageUpload({
   const fileInputRef = useRef(null);
   const [dragActive, setDragActive] = useState(false);
 
-  const handleDrag = useCallback((e) => {
+  const handleDrop = (e) => {
     e.preventDefault();
-    e.stopPropagation();
-    if (e.type === 'dragenter' || e.type === 'dragover') {
-      setDragActive(true);
-    } else if (e.type === 'dragleave') {
-      setDragActive(false);
-    }
-  }, []);
-
-  const handleDrop = useCallback((e) => {
-    e.preventDefault();
-    e.stopPropagation();
     setDragActive(false);
-    if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-      onImageSelect(e.dataTransfer.files[0]);
-    }
-  }, [onImageSelect]);
-
-  const handleFileChange = (e) => {
-    if (e.target.files && e.target.files[0]) {
-      onImageSelect(e.target.files[0]);
-    }
+    const file = e.dataTransfer.files[0];
+    if (file) onImageSelect(file);
   };
 
-  const formatFileSize = (bytes) => {
-    if (bytes < 1024) return bytes + ' B';
-    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
-    return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+  const handleDragOver = (e) => {
+    e.preventDefault(); // without this the browser opens the dropped file
+    setDragActive(true);
+  };
+
+  const handleFileChange = (e) => {
+    const file = e.target.files[0];
+    if (file) onImageSelect(file);
   };
 
   return (
@@ -55,16 +41,14 @@ export default function ImageUpload({
       </h2>
 
       {!imagePreview ? (
-        /* Drop Zone */
         <div
           className={`relative border-2 border-dashed rounded-xl p-12 text-center cursor-pointer transition-all duration-300 ${
             dragActive
               ? 'border-cyan-400 bg-cyan-400/5'
               : 'border-slate-600 hover:border-cyan-500/50 hover:bg-slate-700/30'
           }`}
-          onDragEnter={handleDrag}
-          onDragLeave={handleDrag}
-          onDragOver={handleDrag}
+          onDragOver={handleDragOver}
+          onDragLeave={() => setDragActive(false)}
           onDrop={handleDrop}
           onClick={() => fileInputRef.current?.click()}
         >
@@ -93,9 +77,7 @@ export default function ImageUpload({
           </div>
         </div>
       ) : (
-        /* Preview & Controls */
         <div className="space-y-6">
-          {/* Image Preview */}
           <div className="relative group">
             <img
               src={imagePreview}
@@ -111,19 +93,16 @@ export default function ImageUpload({
             </button>
           </div>
 
-          {/* File Info */}
           {imageFile && (
             <div className="flex items-center gap-3 text-sm text-slate-400">
               <FiImage className="text-cyan-400" />
               <span className="truncate">{imageFile.name}</span>
               <span className="text-slate-600">|</span>
-              <span>{formatFileSize(imageFile.size)}</span>
+              <span>{(imageFile.size / 1024).toFixed(0)} KB</span>
             </div>
           )}
 
-          {/* Settings */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 p-4 bg-slate-900/40 rounded-xl border border-white/5">
-            {/* Confidence Threshold */}
             <div>
               <label className="block text-sm font-medium text-slate-300 mb-2">
                 Confidence Threshold:{' '}
@@ -144,7 +123,6 @@ export default function ImageUpload({
               </div>
             </div>
 
-            {/* VLM Toggle */}
             <div className="flex items-center gap-3">
               <label className="relative inline-flex items-center cursor-pointer">
                 <input
@@ -162,7 +140,6 @@ export default function ImageUpload({
             </div>
           </div>
 
-          {/* Analyze Button */}
           <button
             onClick={onAnalyze}
             disabled={loading}
@@ -197,4 +174,4 @@ export default function ImageUpload({
       )}
     </div>
   );
-}   
+}
