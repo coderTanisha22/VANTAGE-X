@@ -1,0 +1,32 @@
+
+.git
+.gitignore
+__pycache__
+*.pyc
+.venv
+.venv_local
+node_modules
+frontend/node_modules
+.DS_Store
+*.log
+runs/
+.pytest_cache
+.mypy_cache
+.ruff_cache
+.vscode
+
+# Deployment slimming: the web app needs only weights/best.pt + code, not the
+# training dataset, base checkpoints, or local run artifacts.
+data/
+yolo11l-seg.pt
+yolo11n.pt
+results/
+api/static/uploads/
+api/static/results/
+data.zip
+weights/*.bak
+
+# Secrets: pass these at runtime, never bake them into an image layer.
+**/.env
+**/.env.*
+!.env.example

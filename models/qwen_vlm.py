@@ -14,13 +14,17 @@ from __future__ import annotations
 
 import base64
 import io
+import json
 import logging
-from dataclasses import dataclass, field
+import math
+import os
+import urllib.request
+from dataclasses import dataclass, field, fields
 from typing import List, Optional
 
 import numpy as np
 import torch
-from PIL import Image, ImageDraw
+from PIL import Image
 
 logger = logging.getLogger(__name__)
 
@@ -120,6 +124,30 @@ class VLMAnalysisOutput:
     full_image_analysis: Optional[FullImageAnalysis] = None
 
 
+# Values the model may return for enumerated fields; anything else is rejected.
+_ALLOWED_VALUES = {
+    "severity": {"minor", "moderate", "severe"},
+    "overall_severity": {"minor", "moderate", "severe", "none"},
+    "repair_urgency": {"immediate", "soon", "can wait"},
+}
+
+
+def _clean_field(name: str, value, default):
+    """Coerce one model-supplied value to its field's type, or return *default*."""
+    if name in _ALLOWED_VALUES:
+        text = str(value).strip().lower()
+        return text if text in _ALLOWED_VALUES[name] else default
+    if isinstance(default, float):
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            return default
+        return min(1.0, max(0.0, number)) if math.isfinite(number) else default
+    if isinstance(default, list):
+        return value if isinstance(value, list) else default
+    return default if value is None else str(value)
+
+
 # ---------------------------------------------------------------------------
 # Main class
 # ---------------------------------------------------------------------------
@@ -157,11 +185,31 @@ class QwenVLMAnalyzer:
         self._model = None
         self._processor = None
 
+        # --- Remote API mode (for CPU-only / free hosting) ---------------
+        # If these env vars are set, VLM reasoning is delegated to an external
+        # OpenAI-compatible endpoint (OpenRouter, DashScope, Together, a local
+        # vLLM/Ollama server, ...) instead of loading the ~7 GB model locally.
+        #   VLM_API_BASE_URL  e.g. https://openrouter.ai/api/v1
+        #   VLM_API_KEY       the provider API key
+        #   VLM_API_MODEL     provider model name (falls back to model_id)
+        self.api_base_url = os.getenv("VLM_API_BASE_URL", "").rstrip("/")
+        self.api_key = os.getenv("VLM_API_KEY", "")
+        self.api_model = os.getenv("VLM_API_MODEL", "") or model_id
+        self.use_api = bool(self.api_base_url and self.api_key)
+        if self.use_api:
+            logger.info(
+                "QwenVLMAnalyzer using remote API: %s (model=%s)",
+                self.api_base_url,
+                self.api_model,
+            )
+
     # ------------------------------------------------------------------
     # Lazy loading
     # ------------------------------------------------------------------
 
     def _load(self) -> None:
+        if self.use_api:
+            return  # Remote mode: nothing to load locally.
         if self._model is not None:
             return
         try:
@@ -223,16 +271,11 @@ class QwenVLMAnalyzer:
 
     @staticmethod
     def _overlay_mask(image: Image.Image, mask: np.ndarray, alpha: float = 0.4) -> Image.Image:
-        """Draw a semi-transparent red overlay on the masked region."""
-        overlay = image.copy().convert("RGBA")
-        red_layer = Image.new("RGBA", overlay.size, (255, 0, 0, 0))
-        draw = ImageDraw.Draw(red_layer)
-        ys, xs = np.where(mask > 0)
-        if len(xs) > 0:
-            x1, y1, x2, y2 = int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())
-            draw.rectangle([x1, y1, x2, y2], fill=(255, 0, 0, int(255 * alpha)))
-        result = Image.alpha_composite(overlay, red_layer)
-        return result.convert("RGB")
+        """Tint exactly the masked pixels red (mask must match the image size)."""
+        opacity = Image.fromarray((mask > 0).astype(np.uint8) * int(255 * alpha))
+        result = image.convert("RGB")
+        result.paste((255, 0, 0), (0, 0), opacity)
+        return result
 
     @staticmethod
     def _crop_region(
@@ -265,6 +308,9 @@ class QwenVLMAnalyzer:
 
     def _generate(self, messages: list) -> str:
         """Run the Qwen2.5-VL model on a chat-format message list."""
+        if self.use_api:
+            return self._generate_remote(messages)
+
         text = self._processor.apply_chat_template(
             messages, tokenize=False, add_generation_prompt=True
         )
@@ -300,13 +346,70 @@ class QwenVLMAnalyzer:
             clean_up_tokenization_spaces=False,
         )[0]
 
+    def _generate_remote(self, messages: list) -> str:
+        """Send the chat messages to an OpenAI-compatible vision endpoint.
+
+        Converts the internal message format (which carries PIL images) into the
+        OpenAI chat-completions schema with base64 data-URL images, then POSTs to
+        ``{VLM_API_BASE_URL}/chat/completions``. Any network/auth/quota error is
+        swallowed and returns an empty string so the caller degrades to defaults.
+        """
+        oai_messages = []
+        for message in messages:
+            content = message["content"]
+            if isinstance(content, str):
+                oai_messages.append({"role": message["role"], "content": content})
+                continue
+
+            parts = []
+            for chunk in content:
+                if chunk.get("type") == "image":
+                    b64 = self._pil_to_base64(chunk["image"])
+                    parts.append(
+                        {
+                            "type": "image_url",
+                            "image_url": {"url": f"data:image/jpeg;base64,{b64}"},
+                        }
+                    )
+                elif chunk.get("type") == "text":
+                    parts.append({"type": "text", "text": chunk["text"]})
+            oai_messages.append({"role": message["role"], "content": parts})
+
+        payload = json.dumps(
+            {
+                "model": self.api_model,
+                "messages": oai_messages,
+                "max_tokens": self.max_new_tokens,
+                "temperature": 0,
+            }
+        ).encode("utf-8")
+
+        request = urllib.request.Request(
+            f"{self.api_base_url}/chat/completions",
+            data=payload,
+            headers={
+                "Authorization": f"Bearer {self.api_key}",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response:
+                data = json.loads(response.read().decode("utf-8"))
+            return data["choices"][0]["message"]["content"]
+        except Exception as exc:  # network / auth / quota — degrade gracefully
+            logger.warning("Remote VLM call failed: %s", exc)
+            return ""
+
     @staticmethod
     def _parse_json_response(text: str, target_cls):
         """
         Try to parse a JSON block from the model response.
         Falls back to a default instance of target_cls on failure.
         """
-        import json, re
+        import re
+
+        text = text or ""
 
         # Extract JSON block if wrapped in ```json ... ``` or plain braces
         match = re.search(r"\{.*\}", text, re.DOTALL)
@@ -324,9 +427,10 @@ class QwenVLMAnalyzer:
 
         instance = target_cls()
         instance.raw_response = text
-        for k, v in data.items():
-            if hasattr(instance, k):
-                setattr(instance, k, v)
+        for f in fields(instance):
+            if f.name in data and f.name != "raw_response":
+                default = getattr(instance, f.name)
+                setattr(instance, f.name, _clean_field(f.name, data[f.name], default))
         return instance
 
     # ------------------------------------------------------------------

@@ -1,0 +1,48 @@
+
+
+version: '3.8'
+
+services:
+  vantage-x:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8000:8000"
+    volumes:
+      # Mount your YOLO weights
+      - ./weights:/app/weights
+      # Persist results
+      - ./results:/app/results
+      # Config override (optional)
+      - ./configs:/app/configs
+    environment:
+      - YOLO_WEIGHTS_PATH=/app/weights/best.pt
+      - CUDA_VISIBLE_DEVICES=0
+      - PYTHONUNBUFFERED=1
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    restart: unless-stopped
+
+  # Optional: CPU-only version
+  vantage-x-cpu:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./weights:/app/weights
+      - ./results:/app/results
+      - ./configs:/app/configs
+    environment:
+      - YOLO_WEIGHTS_PATH=/app/weights/best.pt
+      - PYTHONUNBUFFERED=1
+    profiles:
+      - cpu
+    restart: unless-stopped

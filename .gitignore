@@ -7,14 +7,26 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 
+# Frontend build output
+frontend/dist/
+frontend/node_modules/
+
+
 # Virtual environments
 .venv/
 .venv_local/
+
+# Local secrets (VLM_API_KEY etc.) - never commit
+.env
+.env.*
+!.env.example
 
 # Editors and OS files
 .vscode/
 .DS_Store
 Thumbs.db
+frontend/node_modules/
+frontend/dist/
 
 # Model weights and checkpoints
 *.pt
@@ -27,7 +39,14 @@ results/
 runs/
 *.log
 
+# User-uploaded images
+api/static/uploads/
+
+# Superseded weights
+weights/*.bak
+
 # Local datasets and converted training assets
+data.zip
 data/data/train/
 data/data/test/
 data/data/No_damage_train/

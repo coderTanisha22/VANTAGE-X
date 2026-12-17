@@ -262,17 +262,24 @@ class Normalize:
         return image, target
 
 
-def build_transforms(train: bool = True, short_side: int = 800, max_size: int = 1333):
+def build_transforms(
+    train: bool = True,
+    short_side: int = 800,
+    max_size: int = 1333,
+    normalize: bool = True,
+):
     transforms = [ResizeShortestSide(short_side=short_side, max_size=max_size)]
     if train:
         transforms.append(RandomHorizontalFlip(prob=0.5))
-    transforms.extend(
-        [
-            ToTensor(),
+    transforms.append(ToTensor())
+    # The pipeline evaluation path reconstructs a PIL image from this tensor and
+    # feeds it to YOLO (which does its own preprocessing), so ImageNet
+    # normalization must be disabled there or the detector sees distorted colours.
+    if normalize:
+        transforms.append(
             Normalize(
                 mean=[0.485, 0.456, 0.406],
                 std=[0.229, 0.224, 0.225],
-            ),
-        ]
-    )
+            )
+        )
     return Compose(transforms)

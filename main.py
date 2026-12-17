@@ -6,7 +6,8 @@ Sub-commands
   run       Analyse one or more images through the full pipeline.
   batch     Process every image in a folder and save results.
   evaluate  Evaluate the pipeline against COCO-annotated ground-truth.
-  app       Launch the Gradio web interface.
+  app       Launch the FastAPI backend for the React frontend.
+  gradio    Launch the legacy Gradio web interface.
 """
 
 from __future__ import annotations
@@ -210,7 +211,7 @@ def cmd_evaluate(args, cfg: dict) -> None:
         dataset_root=data_root,
         split=split,
         annotation_file=ann_file,
-        transforms=build_transforms(train=False),
+        transforms=build_transforms(train=False, normalize=False),
     )
     loader = DataLoader(
         dataset,
@@ -240,12 +241,30 @@ def cmd_evaluate(args, cfg: dict) -> None:
 # =============================================================================
 
 def cmd_app(args, cfg: dict) -> None:
-    """Launch the Gradio web UI."""
+    """Launch the FastAPI backend (api.main:app) that the React frontend targets."""
+    import os
+
+    import uvicorn
+
+    api_cfg = cfg.get("api", {})
+    host = args.host or api_cfg.get("host", "0.0.0.0")
+    port = args.port or api_cfg.get("port", 8000)
+
+    # api.main reads CORS origins from the CORS_ORIGINS env var; seed it from config.
+    cors_origins = api_cfg.get("cors_origins")
+    if cors_origins:
+        os.environ.setdefault("CORS_ORIGINS", ",".join(cors_origins))
+
+    logger.info("Launching FastAPI backend on %s:%d...", host, port)
+    uvicorn.run("api.main:app", host=host, port=port)
+
+
+def cmd_gradio(args, cfg: dict) -> None:
+    """Launch the legacy Gradio web UI."""
     import importlib.util
 
-    app_cfg = cfg.get("app", {})
-    port = args.port or app_cfg.get("port", 7860)
-    share = args.share or app_cfg.get("share", False)
+    port = args.port or 7860
+    share = args.share
 
     spec = importlib.util.spec_from_file_location(
         "gradio_app",
@@ -331,9 +350,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_eval.add_argument("--no-vlm", action="store_true", help="Skip Qwen2.5-VL during evaluation")
     _add_detector_threshold_args(p_eval)
 
-    p_app = sub.add_parser("app", help="Launch the Gradio web UI")
+    p_app = sub.add_parser("app", help="Launch the FastAPI backend")
+    p_app.add_argument("--host", default=None)
     p_app.add_argument("--port", type=int, default=None)
-    p_app.add_argument("--share", action="store_true", help="Create a public share link")
+
+    p_gradio = sub.add_parser("gradio", help="Launch the legacy Gradio web UI")
+    p_gradio.add_argument("--port", type=int, default=None)
+    p_gradio.add_argument("--share", action="store_true", help="Create a public share link")
 
     return parser
 
@@ -355,6 +378,7 @@ def main() -> None:
         "batch": cmd_batch,
         "evaluate": cmd_evaluate,
         "app": cmd_app,
+        "gradio": cmd_gradio,
     }
     dispatch[args.command](args, cfg)
 
